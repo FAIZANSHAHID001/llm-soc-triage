@@ -50,3 +50,44 @@ An LLM alone, shown single alerts, is not safe as a SOC triage filter: it would 
 - `run_triage.py` classification run with checkpointing and retries
 - `analyse.py` confusion matrix and error samples
 - Dataset and raw results are kept with the lab; the API key was stored only on the server and is not in this repo.
+
+## Project 3: Does grouping fix it? (24 Dec 2026)
+
+Project 2's failure was structural: single SSH failed-password lines look like noise, the campaign is the attack. So I reran the same 483 labelled alerts with the same model, same temperature, one change: alerts grouped by agent, source IP and event signature, with no-IP alerts left as singletons. That gave 344 groups, zero mixed-label. The model saw agent, source IP, alert count, first and last timestamps, distinct target usernames and up to five sample log lines. Still no Wazuh rule names.
+
+### Results
+
+- Campaign accuracy: 201/344, 58.4%. Identical headline to Project 2.
+- Alert-weighted malicious recall: **41/61, up from 5/61**. The errors moved to the safer side.
+- Every malicious group with more than one alert was caught. All 20 missed malicious alerts were singletons, mostly with no source IP to group on.
+- Suspicious groups: 0/26 correct, 25 called malicious. Grouped, the model stops using the suspicious label and escalates instead.
+- Noise groups: 51/128 correct, 13 called malicious, including my own Nmap probe requests in Apache logs.
+
+Confusion matrix, rows true, columns predicted in order malicious, suspicious, benign, noise:
+
+- malicious: 11, 6, 5, 8
+- suspicious: 25, 0, 0, 1
+- benign: 1, 3, 139, 11
+- noise: 13, 28, 36, 51
+
+One response was the truncated label "susp", counted as wrong.
+
+### Findings
+
+1. Grouping fixes the dangerous error. Malicious recall went from 8% to 67% with no model change, only campaign context.
+2. It creates the opposite error: suspicious activity gets escalated to malicious almost every time. In a SOC that costs analyst time, but it does not clear attacks as noise.
+3. Singletons remain the blind spot. Alerts with no source IP cannot be grouped, and the model still misses them at Project 2 rates.
+4. Headline accuracy did not move at all, 58.4% both times, which is why accuracy alone is a misleading metric for triage.
+
+### Limitations
+
+- Grouping uses source IP and event signature, which a real attacker can rotate or vary. This tests campaign context, not a production correlation engine.
+- Event signature grouping separated labels cleanly in this dataset, which flatters group purity compared with a messier real queue.
+- One model, one prompt, one lab, same as Project 2.
+- Ground truth labels are mine, with the same borderline judgement as Project 2.
+
+### Conclusion
+
+An LLM shown single alerts is unsafe as a triage filter. The same LLM shown grouped campaigns catches most real attacks but over-escalates. The practical design is correlation first, LLM second, human decision on escalations. That is the pilot result behind my PhD proposal direction.
+
+Files: `group_alerts.py`, `run_grouped.py`, `analyse_grouped.py`. Dataset, groups and raw results stay with the lab; the API key was server-only and is not in this repo.
